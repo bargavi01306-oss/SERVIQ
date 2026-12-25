@@ -7,6 +7,7 @@ import {
   Sparkles, UserRound, Lock, Mail, Eye,
   EyeOff, Clock, ClipboardList, CheckCircle
 } from "lucide-react";
+
 import "./App.css";
 import ServiqAssistant from "./ServiqAssistant";
 import "./ServiqEffects.css";
@@ -30,11 +31,10 @@ const categoryDetails = {
     name: "Function Halls",
     icon: PartyPopper,
     description: "Make every event special",
-    count: "Explore event venues"
+    count: "Explore function halls"
   }
 };
 
-// Each category has its own image
 const fallbackImages = {
   1: "https://images.unsplash.com/photo-1503951914875-452162b0f3f1?w=700",
   2: "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=700",
@@ -55,7 +55,7 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [apiError, setApiError] = useState("");
 
-  // Login states
+  // Authentication
   const [loginOpen, setLoginOpen] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [isSignup, setIsSignup] = useState(false);
@@ -63,6 +63,19 @@ function App() {
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
   const [message, setMessage] = useState("");
+  const [authLoading, setAuthLoading] = useState(false);
+
+  const [authToken, setAuthToken] = useState(
+    () => localStorage.getItem("serviqToken") || ""
+  );
+
+  const [authUser, setAuthUser] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("serviqUser")) || null;
+    } catch {
+      return null;
+    }
+  });
 
   // Booking states
   const [bookingOpen, setBookingOpen] = useState(false);
@@ -78,18 +91,13 @@ function App() {
 
   // My bookings
   const [myBookingsOpen, setMyBookingsOpen] = useState(false);
-
-  const [bookings, setBookings] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem("serviqBookings")) || [];
-    } catch {
-      return [];
-    }
-  });
+  const [bookings, setBookings] = useState([]);
+  const [bookingsLoading, setBookingsLoading] = useState(false);
+  const [bookingsError, setBookingsError] = useState("");
 
   const today = new Date().toLocaleDateString("en-CA");
 
-  // Fetch categories and services from Django
+  // Load categories and services
   useEffect(() => {
     const loadData = async () => {
       try {
@@ -125,13 +133,9 @@ function App() {
             type: item.category_name,
             location: item.location,
             price: formatPrice(item.price),
-
-            // IMPORTANT: Always choose image using category.
-            // Ignore null or incorrect backend image values.
             image:
               fallbackImages[item.category] ||
-              fallbackImages.barber,
-
+              fallbackImages[1],
             description: item.description,
             category: item.category,
             isAvailable: item.is_available
@@ -155,16 +159,17 @@ function App() {
       .includes(search.toLowerCase())
   );
 
-  const saveBookings = updatedBookings => {
-    setBookings(updatedBookings);
-    localStorage.setItem(
-      "serviqBookings",
-      JSON.stringify(updatedBookings)
-    );
+  // Save authentication details
+  const saveAuthentication = (data) => {
+    localStorage.setItem("serviqToken", data.token);
+    localStorage.setItem("serviqUser", JSON.stringify(data.user));
+
+    setAuthToken(data.token);
+    setAuthUser(data.user);
   };
 
-  // Login / Signup demo
-  const handleAuth = e => {
+  // Login and Signup API
+  const handleAuth = async (e) => {
     e.preventDefault();
 
     if (!email.trim() || !password.trim()) {
@@ -177,9 +182,91 @@ function App() {
       return;
     }
 
-    setMessage(
-      "Demo interface only. Authentication is not connected yet."
-    );
+    try {
+      setAuthLoading(true);
+      setMessage("");
+
+      const endpoint = isSignup
+        ? `${API_BASE}/auth/register/`
+        : `${API_BASE}/auth/login/`;
+
+      const payload = isSignup
+        ? {
+            full_name: fullName.trim(),
+            email: email.trim().toLowerCase(),
+            password
+          }
+        : {
+            email: email.trim().toLowerCase(),
+            password
+          };
+
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify(payload)
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        const errorText = Object.values(result)
+          .flat()
+          .join(" ");
+
+        throw new Error(
+          errorText || "Authentication failed."
+        );
+      }
+
+      saveAuthentication(result);
+
+      setLoginOpen(false);
+      setMessage("");
+      setEmail("");
+      setPassword("");
+      setFullName("");
+      setIsSignup(false);
+      setSuccessMessage(
+        isSignup
+          ? "Your account has been created successfully!"
+          : "Login successful. Welcome to SERVIQ!"
+      );
+
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  // Logout API
+  const handleLogout = async () => {
+    try {
+      if (authToken) {
+        await fetch(`${API_BASE}/auth/logout/`, {
+          method: "POST",
+          headers: {
+            Authorization: `Token ${authToken}`
+          }
+        });
+      }
+    } catch (error) {
+      console.error("Logout request failed:", error);
+    } finally {
+      localStorage.removeItem("serviqToken");
+      localStorage.removeItem("serviqUser");
+
+      setAuthToken("");
+      setAuthUser(null);
+      setBookings([]);
+      setMyBookingsOpen(false);
+      setSuccessMessage("");
+      setMessage("");
+      setLoginOpen(false);
+    }
   };
 
   const closeLogin = () => {
@@ -188,11 +275,77 @@ function App() {
     setPassword("");
   };
 
+  // Fetch only logged-in user's bookings
+  const loadMyBookings = async () => {
+    if (!authToken) {
+      setLoginOpen(true);
+      setIsSignup(false);
+      setMessage("Please login to view your bookings.");
+      return;
+    }
+
+    try {
+      setBookingsLoading(true);
+      setBookingsError("");
+
+      const response = await fetch(`${API_BASE}/bookings/`, {
+        headers: {
+          Authorization: `Token ${authToken}`
+        }
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          result.detail || "Unable to load your bookings."
+        );
+      }
+
+      const mappedBookings = result.map(booking => {
+        const service = services.find(
+          item => item.id === booking.service
+        );
+
+        return {
+          id: booking.id,
+          serviceName:
+            booking.service_name ||
+            service?.name ||
+            "Service",
+          serviceType: service?.type || "SERVIQ Service",
+          price: service?.price || "",
+          customerName: booking.customer_name,
+          email: booking.customer_email,
+          phone: booking.customer_phone,
+          date: booking.booking_date,
+          time: booking.booking_time,
+          status: booking.status
+        };
+      });
+
+      setBookings(mappedBookings);
+      setMyBookingsOpen(true);
+
+    } catch (error) {
+      setBookingsError(error.message);
+    } finally {
+      setBookingsLoading(false);
+    }
+  };
+
   // Open booking popup
-  const openBooking = service => {
+  const openBooking = (service) => {
+    if (!authToken) {
+      setLoginOpen(true);
+      setIsSignup(false);
+      setMessage("Please login before booking a service.");
+      return;
+    }
+
     setSelectedService(service);
-    setCustomerName("");
-    setCustomerEmail("");
+    setCustomerName(authUser?.full_name || "");
+    setCustomerEmail(authUser?.email || "");
     setPhone("");
     setBookingDate("");
     setBookingTime("");
@@ -200,8 +353,8 @@ function App() {
     setBookingOpen(true);
   };
 
-  // Save booking to Django database
-  const confirmBooking = async e => {
+  // Create authenticated booking
+  const confirmBooking = async (e) => {
     e.preventDefault();
 
     if (
@@ -234,7 +387,8 @@ function App() {
         {
           method: "POST",
           headers: {
-            "Content-Type": "application/json"
+            "Content-Type": "application/json",
+            Authorization: `Token ${authToken}`
           },
           body: JSON.stringify({
             service: selectedService.id,
@@ -261,26 +415,10 @@ function App() {
         );
       }
 
-      const newBooking = {
-        id: result.id,
-        serviceName: result.service_name || selectedService.name,
-        serviceType: selectedService.type,
-        price: selectedService.price,
-        customerName: result.customer_name,
-        email: result.customer_email,
-        phone: result.customer_phone,
-        date: result.booking_date,
-        time: result.booking_time,
-        status: result.status || "pending"
-      };
-
-      saveBookings([...bookings, newBooking]);
-
       setBookingOpen(false);
-      setSuccessMessage(
-        "Your booking has been saved successfully!"
-      );
-      setMyBookingsOpen(true);
+      setSuccessMessage("Your booking has been saved successfully!");
+
+      await loadMyBookings();
 
     } catch (error) {
       setBookingMessage(error.message);
@@ -289,12 +427,12 @@ function App() {
     }
   };
 
-return (
-  <div className="app">
-    <div
-      className="serviq-animated-background"
-      aria-hidden="true"
-    />
+  return (
+    <div className="app">
+      <div
+        className="serviq-animated-background"
+        aria-hidden="true"
+      />
 
       {/* NAVIGATION */}
       <nav className="navbar">
@@ -312,17 +450,31 @@ return (
         <div className="nav-actions">
           <button
             className="login-btn"
-            onClick={() => setMyBookingsOpen(true)}
+            onClick={loadMyBookings}
           >
             <ClipboardList size={17}/> My Bookings
           </button>
 
-          <button
-            className="login-btn"
-            onClick={() => setLoginOpen(true)}
-          >
-            <UserRound size={17}/> Login
-          </button>
+          {authUser ? (
+            <button
+              className="login-btn"
+              onClick={handleLogout}
+            >
+              <UserRound size={17}/>
+              Logout
+            </button>
+          ) : (
+            <button
+              className="login-btn"
+              onClick={() => {
+                setIsSignup(false);
+                setMessage("");
+                setLoginOpen(true);
+              }}
+            >
+              <UserRound size={17}/> Login
+            </button>
+          )}
 
           <button
             className="menu-btn"
@@ -334,7 +486,6 @@ return (
       </nav>
 
       <main>
-
         {/* HERO */}
         <section className="hero" id="home">
           <div className="hero-content">
@@ -530,7 +681,6 @@ return (
             </div>
           </div>
         </section>
-
       </main>
 
       {/* FOOTER */}
@@ -626,9 +776,18 @@ return (
                 <p className="login-message">{message}</p>
               )}
 
-              <button type="submit" className="login-submit">
-                {isSignup ? "Create Account" : "Login"}
-                <ArrowRight size={17}/>
+              <button
+                type="submit"
+                className="login-submit"
+                disabled={authLoading}
+              >
+                {authLoading
+                  ? "Please wait..."
+                  : isSignup
+                    ? "Create Account"
+                    : "Login"
+                }
+                {!authLoading && <ArrowRight size={17}/>}
               </button>
             </form>
 
@@ -637,10 +796,12 @@ return (
                 ? "Already have an account?"
                 : "Don't have an account?"}
 
-              <button onClick={() => {
-                setIsSignup(!isSignup);
-                setMessage("");
-              }}>
+              <button
+                onClick={() => {
+                  setIsSignup(!isSignup);
+                  setMessage("");
+                }}
+              >
                 {isSignup ? "Login" : "Sign Up"}
               </button>
             </div>
@@ -784,7 +945,7 @@ return (
 
             <h2>My Bookings</h2>
             <p className="booking-subtitle">
-              Your bookings made from this browser.
+              Your personal bookings from your SERVIQ account.
             </p>
 
             {successMessage && (
@@ -794,7 +955,11 @@ return (
               </div>
             )}
 
-            {bookings.length === 0 ? (
+            {bookingsLoading ? (
+              <p className="no-results">Loading your bookings...</p>
+            ) : bookingsError ? (
+              <p className="booking-error">{bookingsError}</p>
+            ) : bookings.length === 0 ? (
               <div className="empty-bookings">
                 <ClipboardList size={42}/>
                 <h3>No bookings yet</h3>
@@ -863,14 +1028,13 @@ return (
             </button>
           </div>
         </div>
-         )}
+      )}
 
       {/* SERVIQ AI ASSISTANT */}
       <ServiqAssistant
         services={services}
         categories={categories}
       />
-
     </div>
   );
 }
