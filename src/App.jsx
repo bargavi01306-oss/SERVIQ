@@ -12,7 +12,37 @@ import "./App.css";
 import ServiqAssistant from "./ServiqAssistant";
 import "./ServiqEffects.css";
 
-const API_BASE = "http://127.0.0.1:8000/api";
+const API_BASE = (
+  import.meta.env.VITE_API_BASE || "http://127.0.0.1:8000/api"
+).replace(/\/+$/, "");
+
+async function parseApiResponse(response) {
+  const contentType = response.headers.get("content-type") || "";
+  if (contentType.includes("application/json")) {
+    try {
+      return await response.json();
+    } catch {
+      return null;
+    }
+  }
+  const text = await response.text().catch(() => "");
+  return text ? { detail: text } : null;
+}
+
+function getApiErrorMessage(data, response, fallback) {
+  if (data && typeof data === "object") {
+    const messages = Object.values(data)
+      .flat()
+      .filter((val) => typeof val === "string" && val.trim());
+    if (messages.length > 0 && !messages[0].trim().startsWith("<!")) {
+      return messages.join(" ");
+    }
+  }
+  if (response.status >= 500) {
+    return "Server error. Please try again later.";
+  }
+  return fallback;
+}
 
 const categoryDetails = {
   barber: {
@@ -36,10 +66,24 @@ const categoryDetails = {
 };
 
 const fallbackImages = {
+  barber: "https://images.unsplash.com/photo-1503951914875-452162b0f3f1?w=700",
+  hotel: "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=700",
+  function_hall: "https://images.unsplash.com/photo-1519167758481-83f550bb49b3?w=700",
   1: "https://images.unsplash.com/photo-1503951914875-452162b0f3f1?w=700",
   2: "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=700",
   3: "https://images.unsplash.com/photo-1519167758481-83f550bb49b3?w=700"
 };
+
+function getServiceImage(item) {
+  if (item.image && typeof item.image === "string" && item.image.trim()) {
+    return item.image.trim();
+  }
+  const typeLabel = (item.category_name || "").toLowerCase();
+  if (typeLabel.includes("barber")) return fallbackImages.barber;
+  if (typeLabel.includes("hotel")) return fallbackImages.hotel;
+  if (typeLabel.includes("function")) return fallbackImages.function_hall;
+  return fallbackImages[item.category] || fallbackImages.barber;
+}
 
 function formatPrice(price) {
   return `₹${Number(price).toLocaleString("en-IN")}`;
@@ -133,15 +177,13 @@ function App() {
             type: item.category_name,
             location: item.location,
             price: formatPrice(item.price),
-            image:
-              fallbackImages[item.category] ||
-              fallbackImages[1],
+            image: getServiceImage(item),
             description: item.description,
             category: item.category,
             isAvailable: item.is_available
           }))
         );
-      } catch (error) {
+      } catch {
         setApiError(
           "Could not connect to the server. Please check whether Django is running."
         );
@@ -166,6 +208,17 @@ function App() {
 
     setAuthToken(data.token);
     setAuthUser(data.user);
+  };
+
+  const clearAuthentication = () => {
+    localStorage.removeItem("serviqToken");
+    localStorage.removeItem("serviqUser");
+
+    setAuthToken("");
+    setAuthUser(null);
+    setBookings([]);
+    setBookingOpen(false);
+    setMyBookingsOpen(false);
   };
 
   // Login and Signup API
@@ -209,16 +262,16 @@ function App() {
         body: JSON.stringify(payload)
       });
 
-      const result = await response.json();
+      const result = await parseApiResponse(response);
 
       if (!response.ok) {
-        const errorText = Object.values(result)
-          .flat()
-          .join(" ");
-
         throw new Error(
-          errorText || "Authentication failed."
+          getApiErrorMessage(result, response, "Authentication failed.")
         );
+      }
+
+      if (!result || !result.token || !result.user) {
+        throw new Error("Invalid response received from server.");
       }
 
       saveAuthentication(result);
@@ -236,7 +289,11 @@ function App() {
       );
 
     } catch (error) {
-      setMessage(error.message);
+      setMessage(
+        error.message === "Failed to fetch"
+          ? "Could not connect to the server. Please check your connection."
+          : error.message || "Authentication failed."
+      );
     } finally {
       setAuthLoading(false);
     }
@@ -256,13 +313,7 @@ function App() {
     } catch (error) {
       console.error("Logout request failed:", error);
     } finally {
-      localStorage.removeItem("serviqToken");
-      localStorage.removeItem("serviqUser");
-
-      setAuthToken("");
-      setAuthUser(null);
-      setBookings([]);
-      setMyBookingsOpen(false);
+      clearAuthentication();
       setSuccessMessage("");
       setMessage("");
       setLoginOpen(false);
@@ -285,6 +336,7 @@ function App() {
     }
 
     try {
+      setMyBookingsOpen(true);
       setBookingsLoading(true);
       setBookingsError("");
 
@@ -294,12 +346,24 @@ function App() {
         }
       });
 
-      const result = await response.json();
+      const result = await parseApiResponse(response);
+
+      if (response.status === 401) {
+        clearAuthentication();
+        setLoginOpen(true);
+        setIsSignup(false);
+        setMessage("Your session has expired. Please login again.");
+        return;
+      }
 
       if (!response.ok) {
         throw new Error(
-          result.detail || "Unable to load your bookings."
+          getApiErrorMessage(result, response, "Unable to load your bookings.")
         );
+      }
+
+      if (!Array.isArray(result)) {
+        throw new Error("Invalid bookings data received from server.");
       }
 
       const mappedBookings = result.map(booking => {
@@ -313,8 +377,14 @@ function App() {
             booking.service_name ||
             service?.name ||
             "Service",
-          serviceType: service?.type || "SERVIQ Service",
-          price: service?.price || "",
+          serviceType:
+            booking.service_type ||
+            service?.type ||
+            "SERVIQ Service",
+          price:
+            booking.service_price !== undefined && booking.service_price !== null
+              ? formatPrice(booking.service_price)
+              : service?.price || "",
           customerName: booking.customer_name,
           email: booking.customer_email,
           phone: booking.customer_phone,
@@ -325,10 +395,13 @@ function App() {
       });
 
       setBookings(mappedBookings);
-      setMyBookingsOpen(true);
 
     } catch (error) {
-      setBookingsError(error.message);
+      setBookingsError(
+        error.message === "Failed to fetch"
+          ? "Could not connect to the server. Please try again."
+          : error.message || "Unable to load your bookings."
+      );
     } finally {
       setBookingsLoading(false);
     }
@@ -403,15 +476,20 @@ function App() {
         }
       );
 
-      const result = await response.json();
+      const result = await parseApiResponse(response);
+
+      if (response.status === 401) {
+        setBookingOpen(false);
+        clearAuthentication();
+        setLoginOpen(true);
+        setIsSignup(false);
+        setMessage("Your session has expired. Please login again.");
+        return;
+      }
 
       if (!response.ok) {
-        const errorText = Object.values(result)
-          .flat()
-          .join(" ");
-
         throw new Error(
-          errorText || "Booking could not be completed."
+          getApiErrorMessage(result, response, "Booking could not be completed.")
         );
       }
 
@@ -421,7 +499,11 @@ function App() {
       await loadMyBookings();
 
     } catch (error) {
-      setBookingMessage(error.message);
+      setBookingMessage(
+        error.message === "Failed to fetch"
+          ? "Could not connect to the server. Please try again."
+          : error.message || "Booking could not be completed."
+      );
     } finally {
       setBookingLoading(false);
     }
@@ -478,6 +560,7 @@ function App() {
 
           <button
             className="menu-btn"
+            aria-label={menuOpen ? "Close menu" : "Open menu"}
             onClick={() => setMenuOpen(!menuOpen)}
           >
             {menuOpen ? <X/> : <Menu/>}
@@ -508,6 +591,13 @@ function App() {
               <input
                 value={search}
                 onChange={e => setSearch(e.target.value)}
+                onKeyDown={e => {
+                  if (e.key === "Enter") {
+                    document.getElementById("services").scrollIntoView({
+                      behavior: "smooth"
+                    });
+                  }
+                }}
                 placeholder="Search services, hotels, venues..."
               />
               <button
@@ -565,9 +655,9 @@ function App() {
                   href="#services"
                   key={category.id}
                   onClick={() => setSearch(
-                    category.key === "barber"
-                      ? "barber"
-                      : category.name.slice(0, -1)
+                    category.key === "function_hall"
+                      ? "function"
+                      : category.key
                   )}
                 >
                   <div className="category-icon">
@@ -699,7 +789,11 @@ function App() {
             className="login-modal"
             onClick={e => e.stopPropagation()}
           >
-            <button className="login-close" onClick={closeLogin}>
+            <button
+              className="login-close"
+              aria-label="Close login modal"
+              onClick={closeLogin}
+            >
               <X size={21}/>
             </button>
 
@@ -762,6 +856,7 @@ function App() {
                   <button
                     type="button"
                     className="password-toggle"
+                    aria-label={showPassword ? "Hide password" : "Show password"}
                     onClick={() => setShowPassword(!showPassword)}
                   >
                     {showPassword
@@ -825,6 +920,7 @@ function App() {
           >
             <button
               className="booking-close"
+              aria-label="Close booking modal"
               onClick={() => setBookingOpen(false)}
               disabled={bookingLoading}
             >
@@ -877,7 +973,7 @@ function App() {
                   type="tel"
                   placeholder="10-digit mobile number"
                   value={phone}
-                  onChange={e => setPhone(e.target.value)}
+                  onChange={e => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
                   maxLength={10}
                   required
                 />
@@ -936,6 +1032,7 @@ function App() {
           >
             <button
               className="booking-close"
+              aria-label="Close my bookings modal"
               onClick={() => setMyBookingsOpen(false)}
             >
               <X/>

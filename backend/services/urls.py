@@ -2,6 +2,7 @@
 from django.urls import path
 
 from .views import (
+    HealthCheckView,
     CategoryListView,
     ServiceListView,
     BookingCreateView,
@@ -12,6 +13,9 @@ from .views import (
 )
 
 urlpatterns = [
+    # Health Check API
+    path('health/', HealthCheckView.as_view(), name='health-check'),
+
     # Category and Service APIs
     path('categories/', CategoryListView.as_view(), name='category-list'),
     path('services/', ServiceListView.as_view(), name='service-list'),

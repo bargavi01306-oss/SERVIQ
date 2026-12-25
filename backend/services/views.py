@@ -15,6 +15,17 @@ from .serializers import (
 )
 
 
+# Health Check API
+class HealthCheckView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        return Response({
+            'status': 'ok',
+            'service': 'serviq-api',
+        }, status=status.HTTP_200_OK)
+
+
 # Category API
 class CategoryListView(generics.ListAPIView):
     queryset = Category.objects.filter(is_active=True)
@@ -28,7 +39,7 @@ class ServiceListView(generics.ListAPIView):
     permission_classes = [AllowAny]
 
     def get_queryset(self):
-        queryset = Service.objects.filter(is_available=True)
+        queryset = Service.objects.select_related('category').filter(is_available=True)
         category = self.request.query_params.get('category')
 
         if category:
@@ -69,8 +80,16 @@ class LoginView(APIView):
     permission_classes = [AllowAny]
 
     def post(self, request):
-        email = request.data.get('email', '').strip().lower()
-        password = request.data.get('password', '')
+        raw_email = request.data.get('email', '')
+        raw_password = request.data.get('password', '')
+
+        if not isinstance(raw_email, str) or not isinstance(raw_password, str):
+            return Response({
+                'message': 'Email and password must be valid text values.'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        email = raw_email.strip().lower()
+        password = raw_password
 
         if not email or not password:
             return Response({
@@ -106,7 +125,7 @@ class LogoutView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        request.user.auth_token.delete()
+        Token.objects.filter(user=request.user).delete()
 
         return Response({
             'message': 'Logged out successfully.'
@@ -129,4 +148,7 @@ class BookingListView(generics.ListAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return Booking.objects.filter(user=self.request.user)
+        return Booking.objects.select_related(
+            'service',
+            'service__category',
+        ).filter(user=self.request.user)

@@ -5,6 +5,7 @@ Django settings for SERVIQ project.
 
 import os
 from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -12,16 +13,28 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent
 load_dotenv(BASE_DIR / ".env")
 SECRET_KEY = os.environ.get(
     'DJANGO_SECRET_KEY',
-    'serviq-development-key-change-before-production'
+    os.environ.get('SECRET_KEY', 'serviq-development-key-change-before-production')
 )
 
-DEBUG = True
+DEBUG = os.environ.get('DEBUG', 'False') == 'True'
 
-ALLOWED_HOSTS = [
-    "serviq-backend-zb51.onrender.com",
-    "localhost",
-    "127.0.0.1",
-]
+def _csv_env(name, default):
+    raw = os.environ.get(name, '')
+    items = [item.strip() for item in raw.split(',') if item.strip()]
+    return items if items else default
+
+ALLOWED_HOSTS = _csv_env(
+    'ALLOWED_HOSTS',
+    [
+        "serviq-backend-zb51.onrender.com",
+        "localhost",
+        "127.0.0.1",
+    ],
+)
+
+RENDER_EXTERNAL_HOSTNAME = os.environ.get('RENDER_EXTERNAL_HOSTNAME')
+if RENDER_EXTERNAL_HOSTNAME and RENDER_EXTERNAL_HOSTNAME not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(RENDER_EXTERNAL_HOSTNAME)
 # Application definition
 
 INSTALLED_APPS = [
@@ -43,11 +56,12 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
-    'django.contrib.sessions.middleware.SessionMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',
 
-    # CORS Middleware
+    # CORS Middleware (must be placed before CommonMiddleware)
     'corsheaders.middleware.CorsMiddleware',
 
+    'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
@@ -55,11 +69,27 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
-# Allow React Vite frontend
-CORS_ALLOWED_ORIGINS = [
-    'http://localhost:5173',
-    'http://127.0.0.1:5173',
-]
+# Allow React Vite frontend and deployed frontend origins
+CORS_ALLOWED_ORIGINS = _csv_env(
+    'CORS_ALLOWED_ORIGINS',
+    [
+        'http://localhost:5173',
+        'http://127.0.0.1:5173',
+    ],
+)
+
+CSRF_TRUSTED_ORIGINS = _csv_env(
+    'CSRF_TRUSTED_ORIGINS',
+    [
+        'http://localhost:5173',
+        'http://127.0.0.1:5173',
+        'https://serviq-backend-zb51.onrender.com',
+    ],
+)
+if RENDER_EXTERNAL_HOSTNAME:
+    render_origin = f"https://{RENDER_EXTERNAL_HOSTNAME}"
+    if render_origin not in CSRF_TRUSTED_ORIGINS:
+        CSRF_TRUSTED_ORIGINS.append(render_origin)
 
 ROOT_URLCONF = 'config.urls'
 
@@ -80,20 +110,54 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'config.wsgi.application'
 
-# MySQL Database Configuration
+# MySQL Database Configuration (local & hosted cloud MySQL via env vars)
+
+def _build_mysql_database_config():
+    database_url = os.environ.get('DATABASE_URL', '').strip()
+    db_ssl = os.environ.get('DB_SSL', 'False') == 'True'
+    db_ssl_ca = os.environ.get('DB_SSL_CA', '').strip()
+    db_ssl_verify = os.environ.get('DB_SSL_VERIFY', 'True') == 'True'
+
+    if database_url:
+        parsed = urlparse(database_url)
+        query = parse_qs(parsed.query)
+        ssl_mode = (query.get('ssl-mode', [''])[0] or query.get('sslmode', [''])[0]).upper()
+        if ssl_mode in ('REQUIRED', 'VERIFY_CA', 'VERIFY_IDENTITY'):
+            db_ssl = True
+        if ssl_mode == 'REQUIRED' and not db_ssl_ca and 'DB_SSL_VERIFY' not in os.environ:
+            db_ssl_verify = False
+
+        config = {
+            'ENGINE': 'django.db.backends.mysql',
+            'NAME': unquote(parsed.path.lstrip('/')),
+            'USER': unquote(parsed.username or ''),
+            'PASSWORD': unquote(parsed.password or ''),
+            'HOST': parsed.hostname or '127.0.0.1',
+            'PORT': str(parsed.port or 3306),
+        }
+    else:
+        config = {
+            'ENGINE': 'django.db.backends.mysql',
+            'NAME': os.environ.get('DB_NAME', 'serviq_db'),
+            'USER': os.environ.get('DB_USER', 'root'),
+            'PASSWORD': os.environ.get('DB_PASSWORD', ''),
+            'HOST': os.environ.get('DB_HOST', '127.0.0.1'),
+            'PORT': os.environ.get('DB_PORT', '3306'),
+        }
+
+    options = {'charset': 'utf8mb4'}
+    if db_ssl_ca:
+        options['ssl'] = {'ca': db_ssl_ca, 'check_hostname': db_ssl_verify}
+    elif db_ssl:
+        options['ssl'] = {'verify_mode': db_ssl_verify}
+
+    config['OPTIONS'] = options
+    config['CONN_MAX_AGE'] = int(os.environ.get('DB_CONN_MAX_AGE', '60'))
+    return config
+
 
 DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.mysql',
-        'NAME': 'serviq_db',
-        'USER': 'root',
-        'PASSWORD': os.environ.get('DB_PASSWORD', ''),
-        'HOST': '127.0.0.1',
-        'PORT': '3306',
-        'OPTIONS': {
-            'charset': 'utf8mb4',
-        },
-    }
+    'default': _build_mysql_database_config()
 }
 
 # Password Validation
@@ -123,9 +187,38 @@ USE_I18N = True
 
 USE_TZ = True
 
-# Static Files
+# Static Files (WhiteNoise)
 
-STATIC_URL = 'static/'
+STATIC_URL = '/static/'
+STATIC_ROOT = BASE_DIR / 'backend' / 'staticfiles'
+
+STORAGES = {
+    'default': {
+        'BACKEND': 'django.core.files.storage.FileSystemStorage',
+    },
+    'staticfiles': {
+        'BACKEND': (
+            'django.contrib.staticfiles.storage.StaticFilesStorage'
+            if DEBUG
+            else 'whitenoise.storage.CompressedManifestStaticFilesStorage'
+        ),
+    },
+}
+
+# Production Security Settings
+
+if not DEBUG:
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SECURE_SSL_REDIRECT = os.environ.get('SECURE_SSL_REDIRECT', 'True') == 'True'
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = int(os.environ.get('SECURE_HSTS_SECONDS', '31536000'))
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = (
+        os.environ.get('SECURE_HSTS_INCLUDE_SUBDOMAINS', 'True') == 'True'
+    )
+    SECURE_HSTS_PRELOAD = os.environ.get('SECURE_HSTS_PRELOAD', 'True') == 'True'
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    X_FRAME_OPTIONS = 'DENY'
 
 # Email Configuration
 
@@ -140,4 +233,12 @@ REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
         'rest_framework.authentication.TokenAuthentication',
     ],
+    'DEFAULT_PERMISSION_CLASSES': [
+        'rest_framework.permissions.IsAuthenticated',
+    ],
+    'DEFAULT_RENDERER_CLASSES': (
+        ['rest_framework.renderers.JSONRenderer', 'rest_framework.renderers.BrowsableAPIRenderer']
+        if DEBUG
+        else ['rest_framework.renderers.JSONRenderer']
+    ),
 }

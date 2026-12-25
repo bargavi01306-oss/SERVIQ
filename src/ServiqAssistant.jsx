@@ -51,8 +51,8 @@ export default function ServiqAssistant({ services = [], categories = [] }) {
       q.includes("grooming")
     ) {
       const found = services.filter((s) =>
-        `${s.type} ${s.name}`.toLowerCase().includes("barber") ||
-        s.name.toLowerCase().includes("haircut")
+        `${s.type || ""} ${s.name || ""}`.toLowerCase().includes("barber") ||
+        (s.name || "").toLowerCase().includes("haircut")
       );
 
       return found.length
@@ -69,7 +69,7 @@ export default function ServiqAssistant({ services = [], categories = [] }) {
       q.includes("stay")
     ) {
       const found = services.filter((s) =>
-        s.type.toLowerCase().includes("hotel")
+        (s.type || "").toLowerCase().includes("hotel")
       );
 
       return found.length
@@ -87,7 +87,7 @@ export default function ServiqAssistant({ services = [], categories = [] }) {
       q.includes("venue")
     ) {
       const found = services.filter((s) =>
-        s.type.toLowerCase().includes("function")
+        (s.type || "").toLowerCase().includes("function")
       );
 
       return found.length
@@ -140,7 +140,7 @@ export default function ServiqAssistant({ services = [], categories = [] }) {
       q.includes("reservation") ||
       q.includes("reserve")
     ) {
-      return "📅 HOW TO BOOK ON SERVIQ\n\n1. Explore Featured Services.\n2. Select your preferred service.\n3. Click Book Now.\n4. Enter your name, email and phone number.\n5. Select your booking date and time.\n6. Click Confirm Booking.\n\nYour booking is submitted to the Django backend. My Bookings displays bookings saved in this browser.";
+      return "📅 HOW TO BOOK ON SERVIQ\n\n1. Create an account or log in.\n2. Explore Featured Services.\n3. Select your preferred service and click Book Now.\n4. Enter your name, email, 10-digit phone number, date and time.\n5. Click Confirm Booking.\n\nYour booking is securely saved to your SERVIQ account on the backend, and you can view it anytime under My Bookings.";
     }
 
     if (
@@ -149,14 +149,14 @@ export default function ServiqAssistant({ services = [], categories = [] }) {
       q.includes("sign up") ||
       q.includes("account")
     ) {
-      return "SERVIQ has a Login and Sign Up interface. Currently, authentication is a demo interface and is not connected to a real user account system.";
+      return "SERVIQ includes full account registration, login and logout powered by token authentication. Create an account or log in to book services and view your personal bookings under My Bookings.";
     }
 
     if (
       q.includes("feature") ||
       q.includes("features")
     ) {
-      return "✨ SERVIQ FEATURES\n\n• Barber Shop, Hotel and Function Hall categories.\n• Search services.\n• View service prices and locations.\n• Online booking form.\n• Django backend booking submission.\n• My Bookings section.\n• Login and Sign Up demo interface.\n• SERVIQ Assistant.";
+      return "✨ SERVIQ FEATURES\n\n• Barber Shop, Hotel and Function Hall categories.\n• Search services by name, category or location.\n• View service prices and locations.\n• Secure account registration, login and logout.\n• Online booking saved to your account.\n• Personal My Bookings history.\n• SERVIQ Assistant.";
     }
 
     if (

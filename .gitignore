@@ -12,6 +12,22 @@ dist
 dist-ssr
 *.local
 
+# Environment variables / secrets
+.env
+.env.*
+!.env.example
+
+# Python / Django
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.sqlite3
+staticfiles/
+backend/staticfiles/
+backups/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
