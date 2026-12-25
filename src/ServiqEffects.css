@@ -1,0 +1,161 @@
+
+/* =================================
+   SERVIQ ANIMATED BACKGROUND
+================================= */
+
+.app {
+  position: relative;
+  isolation: isolate;
+  overflow-x: clip;
+  background: transparent;
+}
+
+/* Background layer */
+.serviq-animated-background {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100vh;
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: 1;
+
+  background:
+    radial-gradient(
+      circle at 15% 25%,
+      rgba(139, 92, 246, 0.28),
+      transparent 32%
+    ),
+    radial-gradient(
+      circle at 85% 65%,
+      rgba(192, 132, 252, 0.28),
+      transparent 35%
+    ),
+    radial-gradient(
+      circle at 50% 90%,
+      rgba(167, 139, 250, 0.22),
+      transparent 35%
+    );
+
+  animation: serviqBackgroundMove 8s ease-in-out infinite alternate;
+}
+
+/* Moving glow */
+.serviq-animated-background::before,
+.serviq-animated-background::after {
+  content: "";
+  position: absolute;
+  width: 420px;
+  height: 420px;
+  border-radius: 50%;
+  filter: blur(90px);
+  pointer-events: none;
+}
+
+.serviq-animated-background::before {
+  top: 10%;
+  left: -120px;
+  background: rgba(124, 58, 237, 0.45);
+  animation: serviqGlowOne 9s ease-in-out infinite alternate;
+}
+
+.serviq-animated-background::after {
+  right: -120px;
+  bottom: 5%;
+  background: rgba(192, 132, 252, 0.45);
+  animation: serviqGlowTwo 11s ease-in-out infinite alternate;
+}
+
+/* Animations */
+@keyframes serviqBackgroundMove {
+  0% {
+    background-position: 0% 0%;
+    transform: scale(1);
+  }
+
+  50% {
+    background-position: 50% 50%;
+    transform: scale(1.08);
+  }
+
+  100% {
+    background-position: 100% 100%;
+    transform: scale(1.02);
+  }
+}
+
+@keyframes serviqGlowOne {
+  from {
+    transform: translate(0, 0) scale(1);
+  }
+
+  to {
+    transform: translate(180px, 100px) scale(1.3);
+  }
+}
+
+@keyframes serviqGlowTwo {
+  from {
+    transform: translate(0, 0) scale(1);
+  }
+
+  to {
+    transform: translate(-180px, -100px) scale(1.25);
+  }
+}
+
+/* Transparent sections */
+.hero {
+  background: linear-gradient(
+    120deg,
+    rgba(250, 249, 255, 0.72),
+    rgba(255, 255, 255, 0.72)
+  ) !important;
+}
+
+.categories {
+  background: rgba(255, 255, 255, 0.72) !important;
+}
+
+.services {
+  background: rgba(250, 249, 255, 0.72) !important;
+}
+
+.why-section {
+  background: rgba(255, 255, 255, 0.72) !important;
+}
+
+/* Keep normal content above background */
+.app > .navbar,
+.app > main,
+.app > .footer {
+  position: relative;
+  z-index: 1;
+}
+
+/* Chatbot */
+.serviq-chat-widget {
+  position: fixed !important;
+  right: 25px !important;
+  bottom: 25px !important;
+  z-index: 20000 !important;
+  pointer-events: auto !important;
+}
+
+/* Mobile */
+@media (max-width: 480px) {
+  .serviq-chat-widget {
+    right: 15px !important;
+    bottom: 15px !important;
+  }
+}
+
+/* Accessibility */
+@media (prefers-reduced-motion: reduce) {
+  .serviq-animated-background,
+  .serviq-animated-background::before,
+  .serviq-animated-background::after {
+    animation: none;
+  }
+}
