@@ -22,10 +22,12 @@ services:
         sync: false
       - key: CSRF_TRUSTED_ORIGINS
         sync: false
+      - key: DB_ENGINE
+        sync: false # Use django_tidb for TiDB Cloud Starter; omit for standard MySQL
       - key: DB_HOST
         sync: false
       - key: DB_PORT
-        sync: false # Set to Aiven MySQL's assigned port (not 3306)
+        sync: false # Set to 4000 for TiDB Cloud Starter
       - key: DB_NAME
         sync: false
       - key: DB_USER
@@ -35,7 +37,7 @@ services:
       - key: DB_SSL
         value: "True"
       - key: DB_SSL_CA
-        sync: false # /etc/secrets/ca.pem when uploaded as a Render Secret File
+        sync: false # Leave blank for TiDB Cloud Starter (system CAs used with hostname verification)
       - key: DB_SSL_VERIFY
         value: "True"
       - key: RUN_MIGRATIONS

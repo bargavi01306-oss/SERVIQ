@@ -4,6 +4,7 @@ Django settings for SERVIQ project.
 """
 
 import os
+import ssl
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 from dotenv import load_dotenv
@@ -114,6 +115,7 @@ WSGI_APPLICATION = 'config.wsgi.application'
 
 def _build_mysql_database_config():
     database_url = os.environ.get('DATABASE_URL', '').strip()
+    db_engine = os.environ.get('DB_ENGINE', 'django.db.backends.mysql').strip() or 'django.db.backends.mysql'
     db_ssl = os.environ.get('DB_SSL', 'False') == 'True'
     db_ssl_ca = os.environ.get('DB_SSL_CA', '').strip()
     db_ssl_verify = os.environ.get('DB_SSL_VERIFY', 'True') == 'True'
@@ -128,7 +130,7 @@ def _build_mysql_database_config():
             db_ssl_verify = False
 
         config = {
-            'ENGINE': 'django.db.backends.mysql',
+            'ENGINE': db_engine,
             'NAME': unquote(parsed.path.lstrip('/')),
             'USER': unquote(parsed.username or ''),
             'PASSWORD': unquote(parsed.password or ''),
@@ -137,7 +139,7 @@ def _build_mysql_database_config():
         }
     else:
         config = {
-            'ENGINE': 'django.db.backends.mysql',
+            'ENGINE': db_engine,
             'NAME': os.environ.get('DB_NAME', 'serviq_db'),
             'USER': os.environ.get('DB_USER', 'root'),
             'PASSWORD': os.environ.get('DB_PASSWORD', ''),
@@ -149,7 +151,14 @@ def _build_mysql_database_config():
     if db_ssl_ca:
         options['ssl'] = {'ca': db_ssl_ca, 'check_hostname': db_ssl_verify}
     elif db_ssl:
-        options['ssl'] = {'verify_mode': db_ssl_verify}
+        if db_ssl_verify:
+            # Full CA + hostname verification via system trust store (e.g. TiDB Cloud Starter)
+            ctx = ssl.create_default_context()
+            ctx.check_hostname = True
+            ctx.verify_mode = ssl.CERT_REQUIRED
+            options['ssl'] = ctx
+        else:
+            options['ssl'] = {'verify_mode': False}
 
     config['OPTIONS'] = options
     config['CONN_MAX_AGE'] = int(os.environ.get('DB_CONN_MAX_AGE', '60'))

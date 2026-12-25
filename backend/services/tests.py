@@ -1,4 +1,5 @@
 import os
+import ssl
 from datetime import timedelta
 from decimal import Decimal
 
@@ -244,6 +245,32 @@ class ServiqAPITests(TestCase):
 
 
 class DatabaseConfigTests(TestCase):
+    def test_tidb_cloud_ssl_hostname_verification(self):
+        orig = dict(os.environ)
+        try:
+            for k in ('DATABASE_URL', 'DB_ENGINE', 'DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USER', 'DB_SSL', 'DB_SSL_CA', 'DB_SSL_VERIFY'):
+                os.environ.pop(k, None)
+            os.environ.update({
+                'DB_ENGINE': 'django_tidb',
+                'DB_HOST': 'gateway01.ap-south-1.prod.aws.tidbcloud.com',
+                'DB_PORT': '4000',
+                'DB_NAME': 'serviq_db',
+                'DB_USER': 'prefix.root',
+                'DB_SSL': 'True',
+                'DB_SSL_VERIFY': 'True',
+            })
+            cfg = settings._build_mysql_database_config()
+            self.assertEqual(cfg['ENGINE'], 'django_tidb')
+            self.assertEqual(cfg['HOST'], 'gateway01.ap-south-1.prod.aws.tidbcloud.com')
+            self.assertEqual(cfg['PORT'], '4000')
+            ctx = cfg['OPTIONS']['ssl']
+            self.assertIsInstance(ctx, ssl.SSLContext)
+            self.assertTrue(ctx.check_hostname)
+            self.assertEqual(ctx.verify_mode, ssl.CERT_REQUIRED)
+        finally:
+            os.environ.clear()
+            os.environ.update(orig)
+
     def test_aiven_mysql_ssl_config(self):
         orig = dict(os.environ)
         try:
