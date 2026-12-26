@@ -120,7 +120,14 @@ def _build_mysql_database_config():
     db_ssl_ca = os.environ.get('DB_SSL_CA', '').strip()
     db_ssl_verify = os.environ.get('DB_SSL_VERIFY', 'True') == 'True'
 
-    if database_url:
+    # Prefer explicit DB_* vars when present (prevents a stale Render DATABASE_URL
+    # from overriding intentionally configured TiDB/DB settings).
+    explicit_db_config = any(
+        os.environ.get(name, '').strip()
+        for name in ('DB_HOST', 'DB_NAME', 'DB_USER')
+    )
+
+    if database_url and not explicit_db_config:
         parsed = urlparse(database_url)
         query = parse_qs(parsed.query)
         ssl_mode = (query.get('ssl-mode', [''])[0] or query.get('sslmode', [''])[0]).upper()
